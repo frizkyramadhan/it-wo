@@ -129,6 +129,9 @@
 						<a href=<?php echo base_url() ?>wo><i class="fa fa-gear fa-fw"></i> IT Work Order</a>
 					</li>
 					<li>
+						<a href="<?php echo base_url() ?>zoom"><i class="fa fa-video-camera fa-fw"></i> Zoom Recap</a>
+					</li>
+					<li>
 						<a href=<?php echo base_url() ?>repair><i class="fa fa-wrench fa-fw"></i> IT Repair</a>
 					</li>
 					<li>

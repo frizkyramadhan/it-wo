@@ -11,6 +11,7 @@ class Welcome extends CI_Controller
 		$this->load->model('akses_m');
 		$this->load->model('wo_m');
 		$this->load->model('activity_m');
+		$this->load->model('zoom_m');
 	}
 
 
@@ -98,6 +99,15 @@ class Welcome extends CI_Controller
 			);
 			$this->cache->save($cache_key, $cache_data, 300); // 5 minutes cache
 		}
+
+		// Zoom availability widget (not cached — depends on selected date)
+		$zoom_date = $this->input->get('zoom_date', true);
+		if (empty($zoom_date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $zoom_date)) {
+			$zoom_date = date('Y-m-d');
+		}
+		$data['zoom_date'] = $zoom_date;
+		$data['zoom_availability'] = $this->zoom_m->get_availability($zoom_date);
+		$data['zoom_form_action'] = site_url('welcome');
 
 		if ($pengguna->level == "Admin") {
 			$this->load->view('welcome_it', $data);
