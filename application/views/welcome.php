@@ -95,6 +95,14 @@
                 <p><b>Best Used</b> on <b>Google Chrome</b> and <b>Mozilla Firefox</b></p>
             </div>
             <div class="col-lg-12">
+                <?php $this->load->view('zoom/availability_widget', array(
+                    'zoom_date' => isset($zoom_date) ? $zoom_date : date('Y-m-d'),
+                    'zoom_availability' => isset($zoom_availability) ? $zoom_availability : array(),
+                    'zoom_form_action' => isset($zoom_form_action) ? $zoom_form_action : site_url('welcome'),
+                    'zoom_show_wo' => false,
+                )); ?>
+            </div>
+            <div class="col-lg-12">
                 <div class="panel panel-info" id="accordion">
                     <div class="panel-heading" data-toggle="collapse" data-parent="#accordion" href="#petunjuk">
                         <a data-toggle="collapse" data-parent="#accordion" href="#petunjuk" class="text-info">
