@@ -95,6 +95,21 @@ class Zoom_m extends CI_Model
 	}
 
 	/**
+	 * Recap rows filtered by meeting month (Y-m).
+	 */
+	public function get_recap_by_month($year_month)
+	{
+		$year_month = substr((string) $year_month, 0, 7);
+		$rows = array();
+		foreach ($this->get_all_recap_rows() as $row) {
+			if (substr($row['meeting_date'], 0, 7) === $year_month) {
+				$rows[] = $row;
+			}
+		}
+		return $rows;
+	}
+
+	/**
 	 * Availability for 131/132/134 on a date.
 	 */
 	public function get_availability($date)

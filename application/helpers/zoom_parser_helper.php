@@ -268,7 +268,39 @@ function zoom_month_map()
 }
 
 /**
- * Parse time string to H:i, or null.
+ * Normalize hour/minute to H:i, or null if invalid.
+ */
+function zoom_normalize_clock($hour, $minute = 0)
+{
+	$h = (int) $hour;
+	$min = (int) $minute;
+	if ($h < 0 || $h > 23 || $min < 0 || $min > 59) {
+		return null;
+	}
+	return sprintf('%02d:%02d', $h, $min);
+}
+
+/**
+ * Display string for a session time.
+ */
+function zoom_format_meeting_time_display($session)
+{
+	if (!empty($session['is_all_day'])) {
+		return 'All Day';
+	}
+	$start = !empty($session['time']) ? $session['time'] : null;
+	$end = !empty($session['time_end']) ? $session['time_end'] : null;
+	if ($start && $end) {
+		return $start . '-' . $end;
+	}
+	if ($start) {
+		return $start;
+	}
+	return '-';
+}
+
+/**
+ * Parse time string to H:i, ALL_DAY, or null.
  */
 function zoom_parse_time_token($text)
 {
@@ -280,19 +312,198 @@ function zoom_parse_time_token($text)
 		return 'ALL_DAY';
 	}
 	if (preg_match('/(?:pukul|jam|pkl\.?|at)?\s*(\d{1,2})[.:](\d{2})/i', $text, $m)) {
-		$h = (int) $m[1];
-		$min = (int) $m[2];
-		if ($h >= 0 && $h <= 23 && $min >= 0 && $min <= 59) {
-			return sprintf('%02d:%02d', $h, $min);
-		}
+		return zoom_normalize_clock($m[1], $m[2]);
+	}
+	if (preg_match('/(?:pukul|jam|pkl\.?)\s*(\d{1,2})\b/i', $text, $m)) {
+		return zoom_normalize_clock($m[1], 0);
 	}
 	return null;
 }
 
 /**
+ * Mask character ranges in text (replace with spaces) so later passes skip them.
+ * Spans use byte offsets (PCRE PREG_OFFSET_CAPTURE).
+ */
+function zoom_mask_spans($text, $spans)
+{
+	$text = (string) $text;
+	$len = strlen($text);
+	foreach ($spans as $span) {
+		$from = max(0, (int) $span[0]);
+		$to = min($len, (int) $span[1]);
+		if ($to <= $from) {
+			continue;
+		}
+		$text = substr($text, 0, $from) . str_repeat(' ', $to - $from) . substr($text, $to);
+	}
+	return $text;
+}
+
+/**
+ * Extract sessions from a text chunk belonging to one meeting date.
+ *
+ * @return array[] each: date, time, time_end, is_all_day, date_source
+ */
+function zoom_parse_sessions_from_chunk($chunk, $date, $date_source = 'issue')
+{
+	$chunk = (string) $chunk;
+	$sessions = array();
+	$spans = array();
+
+	if (preg_match('/\bAll\s*Day\b/i', $chunk) || preg_match('/\bsehari\s*penuh\b/i', $chunk)) {
+		return array(array(
+			'date' => $date,
+			'time' => null,
+			'time_end' => null,
+			'is_all_day' => true,
+			'date_source' => $date_source,
+		));
+	}
+
+	// 1) Time ranges: 09:00-14:00, 08.30 -12.00, jam 9 - jam 14, s/d, sampai, hingga, to
+	$range_pattern = '/(?:pukul|jam|pkl\.?)?\s*(\d{1,2})(?:[.:](\d{2}))?\s*(?:[-–—]|s\/d|sd\.?|sampai|hingga|to)\s*(?:pukul|jam|pkl\.?)?\s*(\d{1,2})(?:[.:](\d{2}))?/iu';
+	if (preg_match_all($range_pattern, $chunk, $rm, PREG_OFFSET_CAPTURE)) {
+		foreach ($rm[0] as $idx => $full) {
+			$start = zoom_normalize_clock($rm[1][$idx][0], $rm[2][$idx][0] !== '' ? $rm[2][$idx][0] : 0);
+			$end = zoom_normalize_clock($rm[3][$idx][0], $rm[4][$idx][0] !== '' ? $rm[4][$idx][0] : 0);
+			if ($start === null || $end === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $start,
+				'time_end' => $end,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+			$spans[] = array($full[1], $full[1] + strlen($full[0]));
+		}
+	}
+
+	$masked = zoom_mask_spans($chunk, $spans);
+
+	// 2) Explicit multi-session lines: Sesi 1 : 09.00 / Sesi 2 & 3 : 14.00
+	if (preg_match_all('/Sesi\s*\d+(?:\s*&\s*\d+)*\s*:\s*(\d{1,2})[.:](\d{2})/iu', $masked, $sm, PREG_OFFSET_CAPTURE)) {
+		foreach ($sm[0] as $idx => $full) {
+			$t = zoom_normalize_clock($sm[1][$idx][0], $sm[2][$idx][0]);
+			if ($t === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $t,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+			$spans[] = array($full[1], $full[1] + strlen($full[0]));
+		}
+	}
+
+	$masked = zoom_mask_spans($chunk, $spans);
+
+	// 3) WIB / WITA dual timezone = one meeting; prefer WITA
+	if (preg_match_all('/(\d{1,2})[.:](\d{2})\s*WIB\s*[\/,]\s*(\d{1,2})[.:](\d{2})\s*WITA/iu', $masked, $tz, PREG_OFFSET_CAPTURE)) {
+		foreach ($tz[0] as $idx => $full) {
+			$t = zoom_normalize_clock($tz[3][$idx][0], $tz[4][$idx][0]); // WITA
+			if ($t === null) {
+				$t = zoom_normalize_clock($tz[1][$idx][0], $tz[2][$idx][0]);
+			}
+			if ($t === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $t,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+			$spans[] = array($full[1], $full[1] + strlen($full[0]));
+		}
+	}
+	if (preg_match_all('/(\d{1,2})[.:](\d{2})\s*WITA\s*[\/,]\s*(\d{1,2})[.:](\d{2})\s*WIB/iu', $masked, $tz2, PREG_OFFSET_CAPTURE)) {
+		foreach ($tz2[0] as $idx => $full) {
+			$t = zoom_normalize_clock($tz2[1][$idx][0], $tz2[2][$idx][0]); // WITA first
+			if ($t === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $t,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+			$spans[] = array($full[1], $full[1] + strlen($full[0]));
+		}
+	}
+
+	$masked = zoom_mask_spans($chunk, $spans);
+
+	// 4) Remaining standalone times (pukul/jam HH:MM or bare HH:MM / HH.MM)
+	if (preg_match_all('/(?:(?:pukul|jam|pkl\.?|at)\s*)?(\d{1,2})[.:](\d{2})/iu', $masked, $tm, PREG_OFFSET_CAPTURE)) {
+		foreach ($tm[0] as $idx => $full) {
+			// Skip if this match sits entirely inside already-masked spaces
+			$slice = substr($masked, $full[1], strlen($full[0]));
+			if (trim($slice) === '') {
+				continue;
+			}
+			$t = zoom_normalize_clock($tm[1][$idx][0], $tm[2][$idx][0]);
+			if ($t === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $t,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+			$spans[] = array($full[1], $full[1] + strlen($full[0]));
+		}
+	}
+
+	$masked = zoom_mask_spans($chunk, $spans);
+
+	// 5) Hour-only leftovers: jam 10 / pukul 10
+	if (preg_match_all('/(?:pukul|jam|pkl\.?)\s*(\d{1,2})\b(?!\s*[.:]\d)/iu', $masked, $hm, PREG_OFFSET_CAPTURE)) {
+		foreach ($hm[0] as $idx => $full) {
+			$slice = substr($masked, $full[1], strlen($full[0]));
+			if (trim($slice) === '') {
+				continue;
+			}
+			$t = zoom_normalize_clock($hm[1][$idx][0], 0);
+			if ($t === null) {
+				continue;
+			}
+			$sessions[] = array(
+				'date' => $date,
+				'time' => $t,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => $date_source,
+			);
+		}
+	}
+
+	if (empty($sessions)) {
+		$sessions[] = array(
+			'date' => $date,
+			'time' => null,
+			'time_end' => null,
+			'is_all_day' => false,
+			'date_source' => $date_source,
+		);
+	}
+
+	return $sessions;
+}
+
+/**
  * Parse meeting sessions (date + time) from wo.issue free text.
  *
- * @return array[] each: date (Y-m-d), time (H:i|null), is_all_day (bool), date_source (issue|wo)
+ * @return array[] each: date (Y-m-d), time (H:i|null), time_end (H:i|null), is_all_day (bool), date_source (issue|wo)
  */
 function zoom_parse_issue_sessions($issue, $fallback_date = null)
 {
@@ -318,51 +529,12 @@ function zoom_parse_issue_sessions($issue, $fallback_date = null)
 			$start = $matches[0][$i][1] + strlen($matches[0][$i][0]);
 			$end = ($i + 1 < $count) ? $matches[0][$i + 1][1] : strlen($issue);
 			$chunk = substr($issue, $start, $end - $start);
+			// Include a bit of the date line itself for "06 Juli 2026 : All day"
 			$around = $matches[0][$i][0] . $chunk;
 
-			if (preg_match('/\bAll\s*Day\b/i', $around) || preg_match('/\bsehari\s*penuh\b/i', $around)) {
-				$sessions[] = array(
-					'date' => $date,
-					'time' => null,
-					'is_all_day' => true,
-					'date_source' => 'issue',
-				);
-				continue;
-			}
-
-			$times = array();
-			if (preg_match_all('/(?:pukul|jam|pkl\.?|at|sesi\s*\d+(?:\s*&\s*\d+)*)?\s*:?\s*(\d{1,2})[.:](\d{2})/i', $chunk, $tm)) {
-				foreach ($tm[1] as $idx => $hh) {
-					$h = (int) $hh;
-					$min = (int) $tm[2][$idx];
-					if ($h >= 0 && $h <= 23 && $min >= 0 && $min <= 59) {
-						$times[] = sprintf('%02d:%02d', $h, $min);
-					}
-				}
-			}
-
-			// Also check "pukul HH:MM" immediately after the date token in around
-			if (empty($times) && preg_match('/(?:pukul|jam|pkl\.?)\s*(\d{1,2})[.:](\d{2})/i', $around, $tm2)) {
-				$times[] = sprintf('%02d:%02d', (int) $tm2[1], (int) $tm2[2]);
-			}
-
-			$times = array_values(array_unique($times));
-			if (empty($times)) {
-				$sessions[] = array(
-					'date' => $date,
-					'time' => null,
-					'is_all_day' => false,
-					'date_source' => 'issue',
-				);
-			} else {
-				foreach ($times as $t) {
-					$sessions[] = array(
-						'date' => $date,
-						'time' => $t,
-						'is_all_day' => false,
-						'date_source' => 'issue',
-					);
-				}
+			$parsed = zoom_parse_sessions_from_chunk($around, $date, 'issue');
+			foreach ($parsed as $s) {
+				$sessions[] = $s;
 			}
 		}
 	}
@@ -370,38 +542,43 @@ function zoom_parse_issue_sessions($issue, $fallback_date = null)
 	// "hari ini" / "today" relative to WO date
 	if (preg_match('/\bhari\s*ini\b|\btoday\b/i', $issue) && $fallback_date) {
 		$fb = substr($fallback_date, 0, 10);
-		$time_token = zoom_parse_time_token($issue);
-		$is_all_day = ($time_token === 'ALL_DAY');
-		$sessions[] = array(
-			'date' => $fb,
-			'time' => ($is_all_day || $time_token === null || $time_token === 'ALL_DAY') ? null : $time_token,
-			'is_all_day' => $is_all_day,
-			'date_source' => 'issue',
-		);
+		$parsed = zoom_parse_sessions_from_chunk($issue, $fb, 'issue');
+		foreach ($parsed as $s) {
+			$sessions[] = $s;
+		}
 	}
 
-	// Deduplicate identical date+time+all_day
+	// Deduplicate identical date+time+time_end+all_day
 	$unique = array();
 	$seen = array();
 	foreach ($sessions as $s) {
-		$key = $s['date'] . '|' . ($s['is_all_day'] ? 'all' : (string) $s['time']);
+		$key = $s['date'] . '|'
+			. (!empty($s['is_all_day']) ? 'all' : ((string) $s['time'] . '-' . (string) (isset($s['time_end']) ? $s['time_end'] : '')));
 		if (isset($seen[$key])) {
 			continue;
 		}
 		$seen[$key] = true;
+		if (!isset($s['time_end'])) {
+			$s['time_end'] = null;
+		}
 		$unique[] = $s;
 	}
 
 	if (empty($unique) && $fallback_date) {
 		$fb = substr($fallback_date, 0, 10);
-		$time_token = zoom_parse_time_token($issue);
-		$is_all_day = ($time_token === 'ALL_DAY');
-		$unique[] = array(
-			'date' => $fb,
-			'time' => ($is_all_day || $time_token === null || $time_token === 'ALL_DAY') ? null : $time_token,
-			'is_all_day' => $is_all_day,
-			'date_source' => 'wo',
-		);
+		$parsed = zoom_parse_sessions_from_chunk($issue, $fb, 'wo');
+		foreach ($parsed as $s) {
+			$unique[] = $s;
+		}
+		if (empty($unique)) {
+			$unique[] = array(
+				'date' => $fb,
+				'time' => null,
+				'time_end' => null,
+				'is_all_day' => false,
+				'date_source' => 'wo',
+			);
+		}
 	}
 
 	return $unique;
@@ -436,7 +613,7 @@ function zoom_build_rows_for_wo($wo, $accounts, $sessions)
 				'passcode' => '',
 				'url' => '',
 				'meeting_date' => $session['date'],
-				'meeting_time' => $session['is_all_day'] ? 'All Day' : ($session['time'] ? $session['time'] : '-'),
+				'meeting_time' => zoom_format_meeting_time_display($session),
 				'is_all_day' => !empty($session['is_all_day']),
 				'status' => $status_label,
 				'wo_status' => $wo->status,
@@ -466,7 +643,7 @@ function zoom_build_rows_for_wo($wo, $accounts, $sessions)
 				'passcode' => $acc['passcode'],
 				'url' => $acc['url'],
 				'meeting_date' => $session['date'],
-				'meeting_time' => $session['is_all_day'] ? 'All Day' : ($session['time'] ? $session['time'] : '-'),
+				'meeting_time' => zoom_format_meeting_time_display($session),
 				'is_all_day' => !empty($session['is_all_day']),
 				'status' => $status_label,
 				'wo_status' => $wo->status,

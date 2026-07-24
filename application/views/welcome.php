@@ -95,14 +95,6 @@
                 <p><b>Best Used</b> on <b>Google Chrome</b> and <b>Mozilla Firefox</b></p>
             </div>
             <div class="col-lg-12">
-                <?php $this->load->view('zoom/availability_widget', array(
-                    'zoom_date' => isset($zoom_date) ? $zoom_date : date('Y-m-d'),
-                    'zoom_availability' => isset($zoom_availability) ? $zoom_availability : array(),
-                    'zoom_form_action' => isset($zoom_form_action) ? $zoom_form_action : site_url('welcome'),
-                    'zoom_show_wo' => false,
-                )); ?>
-            </div>
-            <div class="col-lg-12">
                 <div class="panel panel-info" id="accordion">
                     <div class="panel-heading" data-toggle="collapse" data-parent="#accordion" href="#petunjuk">
                         <a data-toggle="collapse" data-parent="#accordion" href="#petunjuk" class="text-info">
@@ -163,6 +155,13 @@
                             <div class="row">
                                 <div class="col-lg-12">
                                     <address>
+                                        <strong>24 Juli 2026 :</strong>
+                                        <ol>
+                                            <li>Fitur baru <b>Zoom Meeting ID Availability</b> di Dashboard — user dapat mengecek ketersediaan Zoom Meeting ID (account 131, 132, 134) pada tanggal yang diinginkan sebelum mengajukan Work Order Zoom</li>
+                                            <li>Pilih tanggal pada panel Zoom Meeting ID Availability, lalu klik <b>Check</b> untuk melihat status Available / Booked beserta jam penggunaan</li>
+                                        </ol>
+                                    </address>
+                                    <address>
                                         <strong>13 September 2023 :</strong>
                                         <ol>
                                             <li>Tampilan Dashboard IT WO baru</li>
@@ -176,6 +175,14 @@
                         </div>
                     </div>
                 </div>
+            </div>
+            <div class="col-lg-12">
+                <?php $this->load->view('zoom/availability_widget', array(
+                    'zoom_date' => isset($zoom_date) ? $zoom_date : date('Y-m-d'),
+                    'zoom_availability' => isset($zoom_availability) ? $zoom_availability : array(),
+                    'zoom_form_action' => isset($zoom_form_action) ? $zoom_form_action : site_url('welcome'),
+                    'zoom_show_wo' => false,
+                )); ?>
             </div>
             <?php if ($pengguna->level == "Super User" || $pengguna->level == "Ultimate User") : ?>
                 <div class="col-lg-12">
