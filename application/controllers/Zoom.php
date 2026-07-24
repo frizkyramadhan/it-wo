@@ -29,18 +29,34 @@ class Zoom extends MY_Controller
 	{
 		$pengguna = $this->require_admin();
 
-		$date = $this->input->get_post('date', true);
-		if (empty($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-			$date = date('Y-m-d');
-		}
+		$mode = $this->input->get_post('mode', true);
+		$mode = ($mode === 'month') ? 'month' : 'day';
 
 		$data['title'] = 'Zoom Recap';
 		$data['subtitle'] = 'Zoom Meeting Recap';
 		$data['pengguna'] = $pengguna;
-		$data['zoom_date'] = $date;
-		$data['rows'] = $this->zoom_m->get_recap_by_date($date);
-		$data['availability'] = $this->zoom_m->get_availability($date);
+		$data['filter_mode'] = $mode;
 		$data['room_catalog'] = zoom_room_catalog();
+
+		if ($mode === 'month') {
+			$month = $this->input->get_post('month', true);
+			if (empty($month) || !preg_match('/^\d{4}-\d{2}$/', $month)) {
+				$month = date('Y-m');
+			}
+			$data['zoom_month'] = $month;
+			$data['zoom_date'] = $month . '-01';
+			$data['rows'] = $this->zoom_m->get_recap_by_month($month);
+			$data['availability'] = array();
+		} else {
+			$date = $this->input->get_post('date', true);
+			if (empty($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+				$date = date('Y-m-d');
+			}
+			$data['zoom_month'] = substr($date, 0, 7);
+			$data['zoom_date'] = $date;
+			$data['rows'] = $this->zoom_m->get_recap_by_date($date);
+			$data['availability'] = $this->zoom_m->get_availability($date);
+		}
 
 		$this->load->view('header', $data);
 		$this->load->view('nav');
@@ -51,12 +67,24 @@ class Zoom extends MY_Controller
 	{
 		$this->require_admin();
 
-		$date = $this->input->get_post('date', true);
-		if (empty($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-			$date = date('Y-m-d');
-		}
+		$mode = $this->input->get_post('mode', true);
+		$mode = ($mode === 'month') ? 'month' : 'day';
 
-		$rows = $this->zoom_m->get_recap_by_date($date);
+		if ($mode === 'month') {
+			$month = $this->input->get_post('month', true);
+			if (empty($month) || !preg_match('/^\d{4}-\d{2}$/', $month)) {
+				$month = date('Y-m');
+			}
+			$rows = $this->zoom_m->get_recap_by_month($month);
+			$filename_suffix = $month;
+		} else {
+			$date = $this->input->get_post('date', true);
+			if (empty($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+				$date = date('Y-m-d');
+			}
+			$rows = $this->zoom_m->get_recap_by_date($date);
+			$filename_suffix = $date;
+		}
 
 		$spreadsheet = new Spreadsheet();
 		$sheet = $spreadsheet->getActiveSheet();
@@ -91,7 +119,7 @@ class Zoom extends MY_Controller
 		}
 
 		$writer = new Xlsx($spreadsheet);
-		$filename = 'Zoom_Recap_' . $date;
+		$filename = 'Zoom_Recap_' . $filename_suffix;
 
 		header('Content-Type: application/vnd.ms-excel');
 		header('Content-Disposition: attachment;filename="' . $filename . '.xlsx"');

@@ -27,12 +27,6 @@
         <div class="row">
             <div class="col-lg-12">
                 <h1 class="page-header">Dashboard IT Work Order (IT)</h1>
-                <?php $this->load->view('zoom/availability_widget', array(
-                    'zoom_date' => isset($zoom_date) ? $zoom_date : date('Y-m-d'),
-                    'zoom_availability' => isset($zoom_availability) ? $zoom_availability : array(),
-                    'zoom_form_action' => isset($zoom_form_action) ? $zoom_form_action : site_url('welcome'),
-                    'zoom_show_wo' => true,
-                )); ?>
                 <div class="panel panel-info" id="accordion">
                     <div class="panel-heading" data-toggle="collapse" data-parent="#accordion" href="#collapseOne">
                         <a data-toggle="collapse" data-parent="#accordion" href="#collapseOne" class="text-info">
@@ -43,6 +37,13 @@
                         <div class="panel-body">
                             <div class="row">
                                 <div class="col-lg-12">
+                                    <address>
+                                        <strong>24 Juli 2026 :</strong>
+                                        <ol>
+                                            <li>Menu <b>Zoom Recap</b> untuk Admin — rekap penggunaan Zoom Meeting per tanggal, referensi Meeting ID, dan export Excel</li>
+                                            <li>Panel <b>Zoom Meeting ID Availability</b> di Dashboard untuk cek ketersediaan account 131 / 132 / 134</li>
+                                        </ol>
+                                    </address>
                                     <address>
                                         <strong>14 Oktober 2023 :</strong>
                                         <ol>
@@ -64,6 +65,12 @@
                         </div>
                     </div>
                 </div>
+                <?php $this->load->view('zoom/availability_widget', array(
+                    'zoom_date' => isset($zoom_date) ? $zoom_date : date('Y-m-d'),
+                    'zoom_availability' => isset($zoom_availability) ? $zoom_availability : array(),
+                    'zoom_form_action' => isset($zoom_form_action) ? $zoom_form_action : site_url('welcome'),
+                    'zoom_show_wo' => true,
+                )); ?>
             </div>
             <div class="col-lg-6">
                 <div class="chat-panel panel panel-warning">
