@@ -90,6 +90,7 @@
                                             <img src="<?php echo base_url(); ?>assets/images/loading.gif" width="18"> <small>Loading...</small>
                                         </div>
                                     </div>
+                                    <?php $this->load->view('zoom/availability_form_panel'); ?>
                                     <div class="form-group alert alert-danger" id="araim">
                                         <label>Select Asset</label><br>
                                         <input class="btn btn-default btn-flat" type="button" value="Click here!" data-toggle="modal" data-target="#myModal" />
